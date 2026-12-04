@@ -49,6 +49,14 @@ impl ManagedProcess {
         self.0.try_wait()
     }
 
+    /// Terminates the process immediately, for servers that ignore stdin.
+    pub fn kill(&mut self) -> io::Result<()> {
+        match self.0.kill() {
+            Err(error) if !matches!(self.0.try_wait(), Ok(Some(_))) => Err(error),
+            _ => Ok(()),
+        }
+    }
+
     pub fn id(&self) -> u32 {
         self.0.id()
     }

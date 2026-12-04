@@ -11,7 +11,7 @@ Used by:
 
 | Crate | Contents |
 | --- | --- |
-| `emu-launcher-core` | No GUI. JSON configuration with atomic, field-preserving writes. Changelog from Git with Conventional Commit type, scope and author. TCP latency probes. The managed server process with a log tail. Option specs (toggle, number with presets, text). GM command catalog with parameter composition, `;` macros and pins. The `Brand` and `ClientLauncher` contracts. |
+| `emu-launcher-core` | No GUI. JSON configuration with atomic, field-preserving writes, and an ordered INI document. Changelog from Git with Conventional Commit type, scope and author. TCP latency probes. The managed server process with a log tail and kill. Option specs (toggle, number with presets, text). GM command catalog with parameter composition, examples, `;` macros and pins. The `Brand` and `ClientLauncher` contracts. |
 | `emu-launcher-ui` | GPUI. `Theme` color tokens installed as a global, styled components, a single-line `TextInput` (selection, clipboard, IME, Tab focus), the window shell (header, accent rule, body, play bar), `OptionsPanel` and `GmConsole`. |
 
 ## Theming
@@ -33,8 +33,8 @@ Depend on a released tag:
 
 ```toml
 [dependencies]
-emu-launcher-core = { git = "https://github.com/saitatter/emu-launcher", tag = "v0.1.0" }
-emu-launcher-ui = { git = "https://github.com/saitatter/emu-launcher", tag = "v0.1.0" }
+emu-launcher-core = { git = "https://github.com/saitatter/emu-launcher", tag = "v0.2.0" }
+emu-launcher-ui = { git = "https://github.com/saitatter/emu-launcher", tag = "v0.2.0" }
 ```
 
 The game binary and the kit must use the same `gpui` version (`=0.2.2`).

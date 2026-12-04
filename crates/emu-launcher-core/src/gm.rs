@@ -81,6 +81,8 @@ pub struct GmCommand {
     pub summary: String,
     pub params: Vec<GmParam>,
     pub delivery: Delivery,
+    /// A ready-to-run example line, used when the command has no structured parameters.
+    pub example: String,
 }
 
 impl GmCommand {
@@ -91,7 +93,13 @@ impl GmCommand {
             summary: summary.into(),
             params: Vec::new(),
             delivery,
+            example: String::new(),
         }
+    }
+
+    pub fn example(mut self, example: &str) -> Self {
+        self.example = example.into();
+        self
     }
 
     pub fn param(mut self, param: GmParam) -> Self {

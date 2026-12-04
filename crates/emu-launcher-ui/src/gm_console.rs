@@ -153,7 +153,11 @@ impl GmConsole {
             .iter()
             .map(|input| input.read(cx).text().to_string())
             .collect();
-        let line = command.compose(&values);
+        let line = if command.params.is_empty() && !command.example.is_empty() {
+            command.example.clone()
+        } else {
+            command.compose(&values)
+        };
         self.line.update(cx, |input, cx| input.set_text(line, cx));
         cx.notify();
     }
@@ -327,7 +331,14 @@ impl GmConsole {
                     .text_size(px(12.))
                     .text_color(rgb(t.text_main))
                     .child(command.summary.clone()),
-            );
+            )
+            .when(!command.example.is_empty(), |panel| {
+                panel.child(
+                    div()
+                        .flex()
+                        .child(source_tag(t, format!("e.g. {}", command.example))),
+                )
+            });
         for (param, input) in command.params.iter().zip(&self.params) {
             let range = match param.kind {
                 ParamKind::Integer { min, max } => format!(" ({min}\u{2013}{max})"),

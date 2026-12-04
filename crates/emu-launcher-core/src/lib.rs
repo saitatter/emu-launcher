@@ -8,6 +8,7 @@
 pub mod changelog;
 pub mod config;
 pub mod gm;
+pub mod ini;
 pub mod options;
 pub mod probe;
 pub mod process;
