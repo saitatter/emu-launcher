@@ -3,8 +3,12 @@ members = ["crates/emu-launcher-core", "crates/emu-launcher-ui"]
 resolver = "3"
 
 [workspace.package]
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 license = "AGPL-3.0-only"
 rust-version = "1.93"
 repository = "https://github.com/saitatter/emu-launcher"
+homepage = "https://github.com/saitatter/emu-launcher"
+readme = "README.md"
+keywords = ["launcher", "emulator", "gpui", "game", "updater"]
+categories = ["games", "gui"]

@@ -1,0 +1,10 @@
+name: Feature request
+description: A service or component more than one launcher needs.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What is needed and for which launcher
+    validations:
+      required: true

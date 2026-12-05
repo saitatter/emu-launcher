@@ -6,7 +6,11 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 repository.workspace = true
+homepage.workspace = true
+keywords.workspace = true
+categories.workspace = true
+readme = "../../README.md"
 
 [dependencies]
-emu-launcher-core = { path = "../emu-launcher-core" }
+emu-launcher-core = { path = "../emu-launcher-core", version = "0.3.0" }
 gpui = { version = "=0.2.2", default-features = false }

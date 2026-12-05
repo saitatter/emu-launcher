@@ -1,0 +1,31 @@
+name: Publish crates
+
+on:
+  push:
+    tags: [ 'v*' ]
+  workflow_dispatch:
+
+jobs:
+  publish:
+    name: Publish to crates.io
+    runs-on: windows-latest
+    env:
+      CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the tag matches the workspace version
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: pwsh
+        run: |
+          $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
+          if ("v$version" -ne "${{ github.ref_name }}") { throw "Tag ${{ github.ref_name }} does not match workspace version $version" }
+      - run: cargo test --workspace --locked
+      - name: Publish both crates (core first)
+        shell: pwsh
+        run: |
+          if (-not $env:CARGO_REGISTRY_TOKEN) {
+            Write-Output "CARGO_REGISTRY_TOKEN is not set; skipping the crates.io upload."
+            Add-Content $env:GITHUB_STEP_SUMMARY "Skipped: add the CARGO_REGISTRY_TOKEN repository secret to publish."
+            exit 0
+          }
+          cargo publish --workspace --locked

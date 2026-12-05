@@ -3,7 +3,7 @@
 //!
 //! Each game provides a [`Brand`] and a [`ClientLauncher`]; everything else here
 //! (configuration storage, changelog, reachability probes and managed server
-//! processes) is shared between launchers.
+//! processes, self-update from GitHub Releases) is shared between launchers.
 
 pub mod changelog;
 pub mod config;
@@ -12,6 +12,7 @@ pub mod ini;
 pub mod options;
 pub mod probe;
 pub mod process;
+pub mod update;
 
 use std::{io, path::PathBuf};
 
