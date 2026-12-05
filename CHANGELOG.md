@@ -2,6 +2,15 @@
 
 All notable changes to the launcher kit. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+- Crates are published through crates.io Trusted Publishing; no stored token. docs.rs builds the documentation for Windows.
+- README reorganized: install, contents and an example, with theming, self-update and local development in collapsible sections.
+
+### Fixed
+- The publish workflow's release-notes pattern contained line breaks that made the workflow file invalid.
+
 ## [0.3.0] - 2026-12-05
 
 ### Added
