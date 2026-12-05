@@ -1,0 +1,30 @@
+# Changelog
+
+All notable changes to the launcher kit. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [Semantic Versioning](https://semver.org/).
+
+## [0.3.0] - 2026-12-05
+
+### Added
+- `update` module: self-update from GitHub Releases. Finds the newest release above the running version (pre-release builds follow the pre-release channel), downloads the installer or portable package with a SHA-256 check against `SHA256SUMS.txt`, runs the installer silently or unpacks the portable package in place (running files are renamed to `*.old`, data folders are protected), cleans up leftovers and restarts.
+- crates.io metadata for `emu-launcher-core` and `emu-launcher-ui`, and a tag-triggered workflow that publishes both crates and creates the GitHub release from this changelog.
+- Contribution rules, CODEOWNERS, issue forms and a pull request template.
+
+### Changed
+- `emu-launcher-ui` depends on `emu-launcher-core` by version as well as path, so both crates can be published.
+
+## [0.2.0] - 2026-12-05
+
+### Added
+- `ini` module: an ordered INI document that keeps comments and key order when values change (used by the DarkBlood launcher's `darkblood_options.ini`).
+- Managed processes can be killed outright, for servers that ignore a stop request on stdin.
+- GM command examples: a command can carry documented example lines that fill the console instead of structured parameters.
+
+## [0.1.0] - 2026-12-05
+
+### Added
+- `emu-launcher-core`, extracted from `tera-launcher`: JSON configuration with atomic, field-preserving writes; changelog from Git with Conventional Commit type, scope and author; TCP latency probes; managed server process with log tail; option specs; GM command catalog with parameters, `;` macros and pins; the `Brand` and `ClientLauncher` contracts.
+- `emu-launcher-ui`: `Theme` color tokens, styled components, `TextInput` (selection, clipboard, IME, Tab focus), the window shell, `OptionsPanel` and `GmConsole`.
+
+[0.3.0]: https://github.com/saitatter/emu-launcher/compare/v0.2.0...v0.3.0
+[0.2.0]: https://github.com/saitatter/emu-launcher/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/saitatter/emu-launcher/releases/tag/v0.1.0
