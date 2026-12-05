@@ -7,13 +7,12 @@ on:
 
 permissions:
   contents: write
+  id-token: write   # crates.io Trusted Publishing
 
 jobs:
   publish:
     name: Publish to crates.io
     runs-on: windows-latest
-    env:
-      CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
     steps:
       - uses: actions/checkout@v4
       - name: Check the tag matches the workspace version
@@ -31,21 +30,19 @@ jobs:
         run: |
           $version = "${{ github.ref_name }}".TrimStart('v')
           $text = Get-Content CHANGELOG.md -Raw
-          $match = [regex]::Match($text, "(?ms)^## \[$([regex]::Escape($version))\][^
-]*
-(.*?)(?=^## \[|^\[[0-9])")
+          $match = [regex]::Match($text, "(?ms)^## \[$([regex]::Escape($version))\][^\r\n]*\r?\n(.*?)(?=^## \[|^\[[0-9])")
           if (!$match.Success) { throw "CHANGELOG.md has no section for $version" }
           $match.Groups[1].Value.Trim() | Set-Content notes.md -Encoding utf8
           $pre = if ($version.Contains('-')) { '--prerelease' } else { '--latest' }
           gh release view "${{ github.ref_name }}" *> $null
           if ($LASTEXITCODE -eq 0) { gh release edit "${{ github.ref_name }}" --notes-file notes.md }
           else { gh release create "${{ github.ref_name }}" --title "emu-launcher $version" --notes-file notes.md $pre }
+      - name: Authenticate to crates.io (Trusted Publishing)
+        if: startsWith(github.ref, 'refs/tags/')
+        id: auth
+        uses: rust-lang/crates-io-auth-action@v1
       - name: Publish both crates (core first)
-        shell: pwsh
-        run: |
-          if (-not $env:CARGO_REGISTRY_TOKEN) {
-            Write-Output "CARGO_REGISTRY_TOKEN is not set; skipping the crates.io upload."
-            Add-Content $env:GITHUB_STEP_SUMMARY "Skipped: add the CARGO_REGISTRY_TOKEN repository secret to publish."
-            exit 0
-          }
-          cargo publish --workspace --locked
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+        run: cargo publish --workspace --locked

@@ -11,6 +11,11 @@ keywords.workspace = true
 categories.workspace = true
 readme = "../../README.md"
 
+
+[package.metadata.docs.rs]
+default-target = "x86_64-pc-windows-msvc"
+targets = ["x86_64-pc-windows-msvc"]
+
 [dependencies]
 semver = "1"
 serde = { version = "1", features = ["derive"] }
