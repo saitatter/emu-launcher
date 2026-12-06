@@ -4,6 +4,12 @@ All notable changes to the launcher kit. The format follows [Keep a Changelog](h
 
 ## [Unreleased]
 
+## [0.4.5] - 2026-12-07
+
+### Changed
+- `gm`: support `"ID — Name (Extra)"` choice entries in `GmParam::validate` (`choice_value` / `choice_parts`) and concise `format_limits` for large catalogs.
+- `gm_console`: auto-open the searchable catalog dropdown when typing, render two-column `ID` + `Name (Extra)` rows with match count footer, and display the resolved name next to the parameter input.
+
 ## [0.4.4] - 2026-12-06
 
 ### Fixed
