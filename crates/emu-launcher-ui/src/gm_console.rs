@@ -34,6 +34,7 @@ pub struct GmConsole {
     selected_category: Option<String>,
     category_menu_open: bool,
     target_menu_open: bool,
+    open_param_picker: Option<usize>,
     params: Vec<Entity<TextInput>>,
     pins: Vec<Pin>,
     pins_path: PathBuf,
@@ -85,6 +86,7 @@ impl GmConsole {
             selected_category: None,
             category_menu_open: false,
             target_menu_open: false,
+            open_param_picker: None,
             params: Vec::new(),
             pins,
             pins_path,
@@ -121,6 +123,7 @@ impl GmConsole {
 
     fn select(&mut self, index: usize, cx: &mut Context<Self>) {
         self.selected = Some(index);
+        self.open_param_picker = None;
         let command = self.catalog[index].clone();
         self._param_subscriptions.clear();
         self.params = command
@@ -588,19 +591,103 @@ impl GmConsole {
             if let ParamKind::Choice(choices) = &param.kind
                 && !choices.is_empty()
             {
-                let mut chips = div().flex().items_center().gap(px(3.));
-                for (c_idx, choice) in choices.iter().enumerate() {
-                    let val = choice.clone();
-                    let target_input = input.clone();
-                    chips = chips.child(
-                        chip_button(t, ("gm-choice", p_idx * 100 + c_idx), choice.clone())
-                            .on_click(cx.listener(move |console, _, _, cx| {
-                                target_input.update(cx, |inp, cx| inp.set_text(val.clone(), cx));
-                                console.compose(cx);
-                            })),
+                if choices.len() <= 6 {
+                    let mut chips = div().flex().items_center().gap(px(3.));
+                    for (c_idx, choice) in choices.iter().enumerate() {
+                        let val = choice.clone();
+                        let target_input = input.clone();
+                        chips = chips.child(
+                            chip_button(t, ("gm-choice", p_idx * 100 + c_idx), choice.clone())
+                                .on_click(cx.listener(move |console, _, _, cx| {
+                                    target_input
+                                        .update(cx, |inp, cx| inp.set_text(val.clone(), cx));
+                                    console.compose(cx);
+                                })),
+                        );
+                    }
+                    item = item.child(chips);
+                } else {
+                    let picker_open = self.open_param_picker == Some(p_idx);
+                    let filter = input.read(cx).text().to_ascii_lowercase();
+                    let mut picker = div().relative().child(
+                        header_button(t, ("gm-picker-btn", p_idx), "\u{25BE}").on_click(
+                            cx.listener(move |console, _, _, cx| {
+                                console.open_param_picker =
+                                    if picker_open { None } else { Some(p_idx) };
+                                console.category_menu_open = false;
+                                console.target_menu_open = false;
+                                cx.notify();
+                            }),
+                        ),
                     );
+                    if picker_open {
+                        let mut menu = div()
+                            .id(("gm-picker-menu", p_idx))
+                            .occlude()
+                            .absolute()
+                            .bottom_full()
+                            .left_0()
+                            .mb(px(4.))
+                            .min_w(px(220.))
+                            .max_h(px(220.))
+                            .p(px(4.))
+                            .overflow_y_scroll()
+                            .rounded(px(t.radius))
+                            .bg(rgb(t.bg_card))
+                            .border_1()
+                            .border_color(rgb(t.accent))
+                            .shadow_md()
+                            .flex()
+                            .flex_col()
+                            .gap(px(2.));
+                        let mut shown = 0usize;
+                        for (c_idx, choice) in choices.iter().enumerate() {
+                            if !filter.is_empty() && !choice.to_ascii_lowercase().contains(&filter)
+                            {
+                                continue;
+                            }
+                            let val = choice
+                                .split_once(" — ")
+                                .map(|(id, _)| id.to_string())
+                                .unwrap_or_else(|| choice.clone());
+                            let target_input = input.clone();
+                            menu = menu.child(
+                                div()
+                                    .id(("gm-picker-item", p_idx * 10_000 + c_idx))
+                                    .cursor_pointer()
+                                    .px(px(8.))
+                                    .py(px(3.))
+                                    .rounded(px(t.radius))
+                                    .hover(|s| s.bg(rgb(t.bg_card_alt)))
+                                    .text_size(px(11.5))
+                                    .text_color(rgb(t.text_main))
+                                    .on_click(cx.listener(move |console, _, _, cx| {
+                                        target_input
+                                            .update(cx, |inp, cx| inp.set_text(val.clone(), cx));
+                                        console.open_param_picker = None;
+                                        console.compose(cx);
+                                    }))
+                                    .child(choice.clone()),
+                            );
+                            shown += 1;
+                            if shown >= 80 {
+                                break;
+                            }
+                        }
+                        if shown == 0 {
+                            menu = menu.child(
+                                div()
+                                    .px(px(8.))
+                                    .py(px(4.))
+                                    .text_size(px(11.5))
+                                    .text_color(rgb(t.text_muted))
+                                    .child("No matches — type in the box to filter."),
+                            );
+                        }
+                        picker = picker.child(deferred(menu).with_priority(1));
+                    }
+                    item = item.child(picker);
                 }
-                item = item.child(chips);
             }
             bar = bar.child(item);
         }
