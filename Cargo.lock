@@ -1217,7 +1217,7 @@ dependencies = [
 
 [[package]]
 name = "emu-launcher-core"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "semver",
  "serde",
@@ -1230,7 +1230,7 @@ dependencies = [
 
 [[package]]
 name = "emu-launcher-ui"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "emu-launcher-core",
  "gpui",

@@ -62,6 +62,13 @@ impl ManagedProcess {
     }
 }
 
+impl Drop for ManagedProcess {
+    fn drop(&mut self) {
+        let _ = self.kill();
+        let _ = self.0.wait();
+    }
+}
+
 /// The last `max_lines` lines of a text file; empty when it cannot be read.
 pub fn tail_lines(path: &Path, max_lines: usize) -> Vec<String> {
     let Ok(raw) = fs::read(path) else {

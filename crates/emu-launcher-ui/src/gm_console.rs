@@ -296,14 +296,20 @@ impl GmConsole {
         if open {
             let mut menu = div()
                 .id("gm-cat-menu")
+                .occlude()
+                .absolute()
+                .top_full()
+                .left_0()
                 .mt(px(4.))
+                .min_w(px(240.))
                 .p(px(4.))
-                .max_h(px(240.))
+                .max_h(px(280.))
                 .overflow_y_scroll()
                 .rounded(px(t.radius))
                 .bg(rgb(t.bg_card))
                 .border_1()
                 .border_color(rgb(t.accent))
+                .shadow_md()
                 .flex()
                 .flex_col()
                 .gap(px(2.));
@@ -352,7 +358,7 @@ impl GmConsole {
                         .child(format!("{cat} ({count})")),
                 );
             }
-            container = container.child(menu);
+            container = container.child(deferred(menu).with_priority(1));
         }
         container
     }
@@ -404,7 +410,7 @@ impl GmConsole {
                             .flex_none()
                             .font_family("Consolas")
                             .text_size(px(12.5))
-                            .text_color(rgb(t.link))
+                            .text_color(rgb(t.text_main))
                             .child(command.name.clone()),
                     )
                     .child(
@@ -427,7 +433,7 @@ impl GmConsole {
         list
     }
 
-    fn details(&self, t: &Theme, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn details(&self, t: &Theme) -> Stateful<Div> {
         let panel = div()
             .id("gm-details")
             .w(px(330.))
@@ -448,18 +454,12 @@ impl GmConsole {
                     div()
                         .text_size(px(12.))
                         .text_color(rgb(t.text_dim))
-                        .child("Choose a category or search on the left, fill the typed parameters, then Send. Separate several commands with ';' and pin them as a macro."),
+                        .child("Choose a category or search on the left, fill the parameters below, then Send. Separate several commands with ';' and pin them as a macro."),
                 );
         };
         let delivery = match command.delivery {
             Delivery::Remote => self.remote_note.to_string(),
             Delivery::Chat => "Type in the game chat. Send copies it to the clipboard.".into(),
-        };
-        let line_text = self.line_text(cx);
-        let validation_err = if !line_text.is_empty() && !line_text.contains(';') {
-            command.validate(&line_text).err()
-        } else {
-            None
         };
         let mut panel = panel
             .child(section_title(t, command.usage()))
@@ -469,12 +469,7 @@ impl GmConsole {
                     .flex_wrap()
                     .items_center()
                     .gap(px(6.))
-                    .child(
-                        div()
-                            .text_size(px(11.))
-                            .text_color(rgb(t.text_muted))
-                            .child(delivery),
-                    )
+                    .child(source_tag(t, command.category.clone()))
                     .when(
                         command.separator != " " && !command.separator.is_empty(),
                         |row| row.child(source_tag(t, format!("sep: '{}'", command.separator))),
@@ -482,43 +477,118 @@ impl GmConsole {
             )
             .child(
                 div()
+                    .text_size(px(11.))
+                    .text_color(rgb(t.text_muted))
+                    .child(delivery),
+            )
+            .child(
+                div()
                     .text_size(px(12.))
                     .text_color(rgb(t.text_main))
                     .child(command.summary.clone()),
-            )
-            .when(!command.example.is_empty(), |panel| {
-                panel.child(
-                    div()
-                        .flex()
-                        .child(source_tag(t, format!("e.g. {}", command.example))),
-                )
-            });
-        for (p_idx, (param, input)) in command.params.iter().zip(&self.params).enumerate() {
-            let label = format!(
-                "{} — {} ({})",
-                param.name,
-                param.format_limits(),
-                if param.optional {
+            );
+        if !command.params.is_empty() {
+            let mut params_info = div().flex().flex_col().gap(px(4.)).child(
+                div()
+                    .text_size(px(11.5))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(rgb(t.text_dim))
+                    .child("Parameters"),
+            );
+            for param in &command.params {
+                let req = if param.optional {
                     "optional"
                 } else {
                     "required"
+                };
+                let mut line = format!("{} — {} ({})", param.name, param.format_limits(), req);
+                if !param.hint.is_empty() {
+                    line.push_str(&format!(": {}", param.hint));
                 }
+                params_info = params_info.child(
+                    div()
+                        .text_size(px(11.5))
+                        .text_color(rgb(t.text_muted))
+                        .child(line),
+                );
+            }
+            panel = panel.child(params_info);
+        }
+        panel = panel.when(!command.example.is_empty(), |panel| {
+            panel.child(
+                div()
+                    .flex()
+                    .child(source_tag(t, format!("e.g. {}", command.example))),
+            )
+        });
+        panel
+    }
+
+    fn params_bar(&self, t: &Theme, cx: &mut Context<Self>) -> Option<Div> {
+        let command = self.selected.and_then(|i| self.catalog.get(i))?;
+        if command.params.is_empty() {
+            return None;
+        }
+        let line_text = self.line_text(cx);
+        let validation_err = if !line_text.is_empty() && !line_text.contains(';') {
+            command.validate(&line_text).err()
+        } else {
+            None
+        };
+        let mut bar = div()
+            .flex_none()
+            .px(px(10.))
+            .py(px(6.))
+            .rounded(px(t.radius))
+            .bg(rgb(t.bg_card_alt))
+            .border_1()
+            .border_color(rgb(if validation_err.is_some() {
+                t.err
+            } else {
+                t.border
+            }))
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap_x(px(12.))
+            .gap_y(px(6.))
+            .child(
+                div()
+                    .text_size(px(11.5))
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(rgb(t.gold))
+                    .child("Params:"),
             );
-            panel = panel
-                .child(field(t, label, input.clone()))
-                .when(!param.hint.is_empty(), |p| {
-                    p.child(
-                        div()
-                            .mt(px(-4.))
-                            .text_size(px(11.))
-                            .text_color(rgb(t.text_muted))
-                            .child(param.hint.clone()),
-                    )
-                });
+        for (p_idx, (param, input)) in command.params.iter().zip(&self.params).enumerate() {
+            let limits = param.format_limits();
+            let mut label = param.name.clone();
+            if limits != "text" && !limits.starts_with("choice:") {
+                label.push_str(&format!(" ({limits})"));
+            }
+            if param.optional {
+                label.push_str(" (opt)");
+            }
+            label.push(':');
+            let width = match &param.kind {
+                ParamKind::Integer { .. } | ParamKind::Float { .. } => px(92.),
+                ParamKind::Choice(_) => px(108.),
+                ParamKind::Flags(_) | ParamKind::Text => px(140.),
+            };
+            let mut item = div()
+                .flex()
+                .items_center()
+                .gap(px(5.))
+                .child(
+                    div()
+                        .text_size(px(11.5))
+                        .text_color(rgb(t.text_dim))
+                        .child(label),
+                )
+                .child(div().w(width).child(input.clone()));
             if let ParamKind::Choice(choices) = &param.kind
                 && !choices.is_empty()
             {
-                let mut chips = div().mt(px(-2.)).flex().flex_wrap().gap(px(4.));
+                let mut chips = div().flex().items_center().gap(px(3.));
                 for (c_idx, choice) in choices.iter().enumerate() {
                     let val = choice.clone();
                     let target_input = input.clone();
@@ -530,23 +600,14 @@ impl GmConsole {
                             })),
                     );
                 }
-                panel = panel.child(chips);
+                item = item.child(chips);
             }
+            bar = bar.child(item);
         }
         if let Some(err) = validation_err {
-            panel = panel.child(
-                div()
-                    .p(px(6.))
-                    .rounded(px(t.radius))
-                    .bg(rgb(t.bg_card))
-                    .border_1()
-                    .border_color(rgb(t.err))
-                    .text_size(px(11.5))
-                    .text_color(rgb(t.err))
-                    .child(err),
-            );
+            bar = bar.child(div().text_size(px(11.5)).text_color(rgb(t.err)).child(err));
         }
-        panel
+        Some(bar)
     }
 
     fn targets_bar(&self, t: &Theme, cx: &mut Context<Self>) -> Div {
@@ -578,14 +639,20 @@ impl GmConsole {
         if open {
             let mut menu = div()
                 .id("gm-target-menu")
+                .occlude()
+                .absolute()
+                .top_full()
+                .right_0()
                 .mt(px(4.))
+                .min_w(px(200.))
                 .p(px(4.))
-                .max_h(px(180.))
+                .max_h(px(200.))
                 .overflow_y_scroll()
                 .rounded(px(t.radius))
                 .bg(rgb(t.bg_card))
                 .border_1()
                 .border_color(rgb(t.accent))
+                .shadow_md()
                 .flex()
                 .flex_col()
                 .gap(px(2.));
@@ -633,11 +700,11 @@ impl GmConsole {
                         .child(name.clone()),
                 );
             }
-            dropdown = dropdown.child(menu);
+            dropdown = dropdown.child(deferred(menu).with_priority(1));
         }
         div()
             .flex()
-            .items_start()
+            .items_center()
             .gap(px(6.))
             .child(dropdown)
             .child(
@@ -648,13 +715,25 @@ impl GmConsole {
     }
 
     fn pins_bar(&self, t: &Theme, cx: &mut Context<Self>) -> Div {
-        let mut bar = div().flex().flex_wrap().items_center().gap(px(5.)).child(
-            div()
-                .text_size(px(11.5))
-                .font_weight(FontWeight::BOLD)
-                .text_color(rgb(t.gold))
-                .child("PINNED"),
-        );
+        let mut bar = div()
+            .flex_none()
+            .px(px(12.))
+            .py(px(5.))
+            .bg(rgb(t.bg_card_alt))
+            .border_t_1()
+            .border_b_1()
+            .border_color(rgb(t.border))
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(px(5.))
+            .child(
+                div()
+                    .text_size(px(11.5))
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(rgb(t.gold))
+                    .child("PINNED"),
+            );
         if self.pins.is_empty() {
             bar = bar.child(
                 div()
@@ -714,6 +793,7 @@ impl Render for GmConsole {
                     .child(div().flex_1())
                     .child(self.targets_bar(&t, cx)),
             )
+            .child(self.pins_bar(&t, cx))
             .child(
                 div()
                     .flex_1()
@@ -729,8 +809,9 @@ impl Render for GmConsole {
                             .flex()
                             .gap(px(10.))
                             .child(self.command_list(&t, cx))
-                            .child(self.details(&t, cx)),
+                            .child(self.details(&t)),
                     )
+                    .when_some(self.params_bar(&t, cx), |col, bar| col.child(bar))
                     .child(
                         div()
                             .flex()
@@ -764,7 +845,6 @@ impl Render for GmConsole {
                                     ),
                             ),
                     )
-                    .child(self.pins_bar(&t, cx))
                     .child(output),
             )
     }

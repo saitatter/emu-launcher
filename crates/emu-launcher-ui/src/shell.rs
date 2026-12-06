@@ -83,8 +83,9 @@ pub fn initials_emblem(t: &Theme, initials: impl Into<SharedString>) -> Div {
         .child(initials.into())
 }
 
-/// Renders a 44x44 rounded emblem image (PNG/WebP/JPEG recommended for GPUI),
-/// falling back to [`initials_emblem`] if `path` does not exist.
+/// Renders a 44x44 emblem image (PNG/WebP/JPEG recommended for GPUI) directly
+/// on the header background, falling back to [`initials_emblem`] if `path`
+/// does not exist.
 pub fn image_emblem(
     t: &Theme,
     path: &Path,
@@ -94,17 +95,12 @@ pub fn image_emblem(
         div()
             .size(px(44.))
             .flex_none()
-            .rounded(px(t.radius))
-            .overflow_hidden()
-            .bg(rgb(t.bg_card_alt))
-            .border_1()
-            .border_color(rgb(t.border))
             .flex()
             .items_center()
             .justify_center()
             .child(
                 img(path.to_path_buf())
-                    .size(px(40.))
+                    .size(px(44.))
                     .object_fit(ObjectFit::Contain),
             )
             .into_any_element()
