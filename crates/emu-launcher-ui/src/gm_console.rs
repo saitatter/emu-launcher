@@ -121,6 +121,31 @@ impl GmConsole {
         cx.notify();
     }
 
+    /// Updates the choice list for a `(command_name, param_name)` pair at runtime
+    /// (e.g. live active/completed quest IDs for the selected target player).
+    pub fn set_param_choices(
+        &mut self,
+        command_name: &str,
+        param_name: &str,
+        choices: Vec<String>,
+        cx: &mut Context<Self>,
+    ) {
+        let mut changed = false;
+        for cmd in &mut self.catalog {
+            if cmd.name.eq_ignore_ascii_case(command_name) {
+                for param in &mut cmd.params {
+                    if param.name.eq_ignore_ascii_case(param_name) {
+                        param.kind = ParamKind::Choice(choices.clone());
+                        changed = true;
+                    }
+                }
+            }
+        }
+        if changed {
+            cx.notify();
+        }
+    }
+
     fn select(&mut self, index: usize, cx: &mut Context<Self>) {
         self.selected = Some(index);
         self.open_param_picker = None;
