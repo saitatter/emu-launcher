@@ -4,6 +4,13 @@ All notable changes to the launcher kit. The format follows [Keep a Changelog](h
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-06
+
+### Added
+- `gm`: `ParamKind::Float`, `ParamKind::Choice`, `ParamKind::Flags`, `GmParam::format_limits`, `GmParam::validate`, `GmCommand::separator`, and `GmCommand::validate`.
+- `gm_console`: category filter dropdown (`All Categories` + per-category counts), target character dropdown (`Auto` + online targets), clickable chips for `Choice` parameters, and live parameter validation with error feedback.
+- `shell`: `image_emblem` (with automatic fallback to `initials_emblem`) and `apply_window_icon` (Windows `WM_SETICON` for titlebar and taskbar icons).
+
 ### Changed
 - Crates are published through crates.io Trusted Publishing; no stored token. docs.rs builds the documentation for Windows.
 - README reorganized: install, contents and an example, with theming, self-update and local development in collapsible sections.
@@ -34,6 +41,7 @@ All notable changes to the launcher kit. The format follows [Keep a Changelog](h
 - `emu-launcher-core`, extracted from `tera-launcher`: JSON configuration with atomic, field-preserving writes; changelog from Git with Conventional Commit type, scope and author; TCP latency probes; managed server process with log tail; option specs; GM command catalog with parameters, `;` macros and pins; the `Brand` and `ClientLauncher` contracts.
 - `emu-launcher-ui`: `Theme` color tokens, styled components, `TextInput` (selection, clipboard, IME, Tab focus), the window shell, `OptionsPanel` and `GmConsole`.
 
+[0.4.0]: https://github.com/saitatter/emu-launcher/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/saitatter/emu-launcher/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/saitatter/emu-launcher/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/saitatter/emu-launcher/releases/tag/v0.1.0

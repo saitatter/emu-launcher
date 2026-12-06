@@ -4,6 +4,7 @@
 use crate::{Theme, components::status_dot};
 use emu_launcher_core::Brand;
 use gpui::{prelude::*, *};
+use std::path::Path;
 
 /// The full-window container. Add [`header`], [`accent_rule`], a body and
 /// [`footer`] as children in that order.
@@ -80,6 +81,100 @@ pub fn initials_emblem(t: &Theme, initials: impl Into<SharedString>) -> Div {
         .items_center()
         .justify_center()
         .child(initials.into())
+}
+
+/// Renders a 44x44 rounded emblem image (PNG/WebP/JPEG recommended for GPUI),
+/// falling back to [`initials_emblem`] if `path` does not exist.
+pub fn image_emblem(
+    t: &Theme,
+    path: &Path,
+    fallback_initials: impl Into<SharedString>,
+) -> AnyElement {
+    if path.exists() {
+        div()
+            .size(px(44.))
+            .flex_none()
+            .rounded(px(t.radius))
+            .overflow_hidden()
+            .bg(rgb(t.bg_card_alt))
+            .border_1()
+            .border_color(rgb(t.border))
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(
+                img(path.to_path_buf())
+                    .size(px(40.))
+                    .object_fit(ObjectFit::Contain),
+            )
+            .into_any_element()
+    } else {
+        initials_emblem(t, fallback_initials).into_any_element()
+    }
+}
+
+/// Applies a `.ico` file as both the small (titlebar) and big (taskbar / Alt-Tab)
+/// window icon for the top-level window matching `window_title` on Windows.
+///
+/// Call this right after `cx.open_window(...)`. Returns `true` if the icon was
+/// loaded and applied, or `false` on non-Windows platforms / if the file or
+/// window was not found.
+#[cfg(windows)]
+pub fn apply_window_icon(icon_path: &Path, window_title: &str) -> bool {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        FindWindowW, ICON_BIG, ICON_SMALL, IMAGE_ICON, LR_DEFAULTSIZE, LR_LOADFROMFILE, LoadImageW,
+        SendMessageW, WM_SETICON,
+    };
+
+    if !icon_path.exists() {
+        return false;
+    }
+    let path_wide: Vec<u16> = icon_path
+        .as_os_str()
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
+    let title_wide: Vec<u16> = window_title
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect();
+    // SAFETY: Null-terminated UTF-16 strings passed to standard Win32 APIs.
+    unsafe {
+        let hwnd = FindWindowW(std::ptr::null(), title_wide.as_ptr());
+        if hwnd.is_null() {
+            return false;
+        }
+        let big = LoadImageW(
+            std::ptr::null_mut(),
+            path_wide.as_ptr(),
+            IMAGE_ICON,
+            32,
+            32,
+            LR_LOADFROMFILE | LR_DEFAULTSIZE,
+        );
+        let small = LoadImageW(
+            std::ptr::null_mut(),
+            path_wide.as_ptr(),
+            IMAGE_ICON,
+            16,
+            16,
+            LR_LOADFROMFILE,
+        );
+        if !big.is_null() {
+            SendMessageW(hwnd, WM_SETICON, ICON_BIG as usize, big as isize);
+        }
+        if !small.is_null() {
+            SendMessageW(hwnd, WM_SETICON, ICON_SMALL as usize, small as isize);
+        }
+        !big.is_null() || !small.is_null()
+    }
+}
+
+/// No-op on non-Windows platforms.
+#[cfg(not(windows))]
+pub fn apply_window_icon(_icon_path: &Path, _window_title: &str) -> bool {
+    false
 }
 
 /// Right-hand header status: a clickable pill with a colored dot and a
