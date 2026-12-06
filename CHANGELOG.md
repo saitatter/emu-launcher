@@ -4,6 +4,11 @@ All notable changes to the launcher kit. The format follows [Keep a Changelog](h
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-06
+
+### Added
+- `gm_bridge`: unified HTTP JSON client (`GmBridgeClient`, `ServerStatus`, `OnlinePlayer`, `GmCommandRequest`, `GmCommandReply`) for `GET /api/status` and `POST /api/gm/command`, shared across emulator launchers.
+
 ## [0.4.0] - 2026-12-06
 
 ### Added
@@ -41,6 +46,7 @@ All notable changes to the launcher kit. The format follows [Keep a Changelog](h
 - `emu-launcher-core`, extracted from `tera-launcher`: JSON configuration with atomic, field-preserving writes; changelog from Git with Conventional Commit type, scope and author; TCP latency probes; managed server process with log tail; option specs; GM command catalog with parameters, `;` macros and pins; the `Brand` and `ClientLauncher` contracts.
 - `emu-launcher-ui`: `Theme` color tokens, styled components, `TextInput` (selection, clipboard, IME, Tab focus), the window shell, `OptionsPanel` and `GmConsole`.
 
+[0.4.1]: https://github.com/saitatter/emu-launcher/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/saitatter/emu-launcher/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/saitatter/emu-launcher/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/saitatter/emu-launcher/compare/v0.1.0...v0.2.0

@@ -8,6 +8,7 @@
 pub mod changelog;
 pub mod config;
 pub mod gm;
+pub mod gm_bridge;
 pub mod ini;
 pub mod options;
 pub mod probe;
