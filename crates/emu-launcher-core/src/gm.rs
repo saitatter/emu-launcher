@@ -4,6 +4,22 @@
 use serde::{Deserialize, Serialize};
 use std::{fs, io, path::Path};
 
+/// Extracts the bare ID/value token from a `"id — description"` choice entry.
+pub fn choice_value(entry: &str) -> &str {
+    entry
+        .split_once(" \u{2014} ")
+        .map(|(id, _)| id.trim())
+        .unwrap_or_else(|| entry.trim())
+}
+
+/// Splits a `"id — description"` choice entry into `(id, Some(description))`.
+pub fn choice_parts(entry: &str) -> (&str, Option<&str>) {
+    match entry.split_once(" \u{2014} ") {
+        Some((id, desc)) => (id.trim(), Some(desc.trim())),
+        None => (entry.trim(), None),
+    }
+}
+
 /// How a command reaches the game.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Delivery {
@@ -127,8 +143,17 @@ impl GmParam {
             ParamKind::Choice(choices) => {
                 if choices.is_empty() {
                     "choice".into()
+                } else if choices.len() > 6 {
+                    format!("catalog ({} entries)", choices.len())
                 } else {
-                    format!("choice: {}", choices.join(" | "))
+                    format!(
+                        "choice: {}",
+                        choices
+                            .iter()
+                            .map(|c| choice_value(c))
+                            .collect::<Vec<_>>()
+                            .join(" | ")
+                    )
                 }
             }
             ParamKind::Flags(flags) => {
@@ -181,11 +206,23 @@ impl GmParam {
                 }
             }
             ParamKind::Choice(choices) => {
-                if !choices.is_empty() && !choices.iter().any(|c| c.eq_ignore_ascii_case(value)) {
+                if !choices.is_empty()
+                    && !choices
+                        .iter()
+                        .any(|c| choice_value(c).eq_ignore_ascii_case(value))
+                {
+                    if choices.len() > 8 {
+                        return Err(format!(
+                            "Parameter `{}` has unknown value `{value}` (pick from {} catalog entries).",
+                            self.name,
+                            choices.len()
+                        ));
+                    }
+                    let allowed: Vec<&str> = choices.iter().map(|c| choice_value(c)).collect();
                     return Err(format!(
                         "Parameter `{}` must be one of [{}] (got `{value}`).",
                         self.name,
-                        choices.join(", ")
+                        allowed.join(", ")
                     ));
                 }
             }

@@ -131,7 +131,12 @@ impl GmConsole {
             .iter()
             .map(|param| {
                 let default = param.default.clone();
-                let hint = param.name.clone();
+                let hint = match &param.kind {
+                    ParamKind::Choice(choices) if choices.len() > 6 => {
+                        format!("Search {}...", param.name)
+                    }
+                    _ => param.name.clone(),
+                };
                 cx.new(|cx| {
                     let input = TextInput::new(cx, default).placeholder(hint);
                     match param.kind {
@@ -146,10 +151,22 @@ impl GmConsole {
                 })
             })
             .collect();
-        for input in self.params.clone() {
-            let subscription = cx.subscribe(&input, |console, _, event, cx| match event {
-                TextInputEvent::Changed => console.compose(cx),
-                TextInputEvent::Submitted => console.send_line(cx),
+        for (p_idx, input) in self.params.clone().into_iter().enumerate() {
+            let is_searchable_catalog = command
+                .params
+                .get(p_idx)
+                .is_some_and(|p| matches!(&p.kind, ParamKind::Choice(c) if c.len() > 6));
+            let subscription = cx.subscribe(&input, move |console, _, event, cx| match event {
+                TextInputEvent::Changed => {
+                    if is_searchable_catalog {
+                        console.open_param_picker = Some(p_idx);
+                    }
+                    console.compose(cx);
+                }
+                TextInputEvent::Submitted => {
+                    console.open_param_picker = None;
+                    console.send_line(cx);
+                }
             });
             self._param_subscriptions.push(subscription);
         }
@@ -574,6 +591,7 @@ impl GmConsole {
             label.push(':');
             let width = match &param.kind {
                 ParamKind::Integer { .. } | ParamKind::Float { .. } => px(92.),
+                ParamKind::Choice(choices) if choices.len() > 6 => px(155.),
                 ParamKind::Choice(_) => px(108.),
                 ParamKind::Flags(_) | ParamKind::Text => px(140.),
             };
@@ -608,7 +626,20 @@ impl GmConsole {
                     item = item.child(chips);
                 } else {
                     let picker_open = self.open_param_picker == Some(p_idx);
-                    let filter = input.read(cx).text().to_ascii_lowercase();
+                    let raw_text = input.read(cx).text().trim().to_string();
+                    let filter = raw_text.to_ascii_lowercase();
+                    let resolved_desc = if !raw_text.is_empty() {
+                        choices.iter().find_map(|c| {
+                            let (id, desc) = gm::choice_parts(c);
+                            if id.eq_ignore_ascii_case(&raw_text) {
+                                desc.map(str::to_string)
+                            } else {
+                                None
+                            }
+                        })
+                    } else {
+                        None
+                    };
                     let mut picker = div().relative().child(
                         header_button(t, ("gm-picker-btn", p_idx), "\u{25BE}").on_click(
                             cx.listener(move |console, _, _, cx| {
@@ -628,8 +659,8 @@ impl GmConsole {
                             .bottom_full()
                             .left_0()
                             .mb(px(4.))
-                            .min_w(px(220.))
-                            .max_h(px(220.))
+                            .w(px(460.))
+                            .max_h(px(280.))
                             .p(px(4.))
                             .overflow_y_scroll()
                             .rounded(px(t.radius))
@@ -641,52 +672,94 @@ impl GmConsole {
                             .flex_col()
                             .gap(px(2.));
                         let mut shown = 0usize;
+                        let mut total_matches = 0usize;
                         for (c_idx, choice) in choices.iter().enumerate() {
                             if !filter.is_empty() && !choice.to_ascii_lowercase().contains(&filter)
                             {
                                 continue;
                             }
-                            let val = choice
-                                .split_once(" — ")
-                                .map(|(id, _)| id.to_string())
-                                .unwrap_or_else(|| choice.clone());
-                            let target_input = input.clone();
-                            menu = menu.child(
-                                div()
-                                    .id(("gm-picker-item", p_idx * 10_000 + c_idx))
-                                    .cursor_pointer()
-                                    .px(px(8.))
-                                    .py(px(3.))
-                                    .rounded(px(t.radius))
-                                    .hover(|s| s.bg(rgb(t.bg_card_alt)))
-                                    .text_size(px(11.5))
-                                    .text_color(rgb(t.text_main))
-                                    .on_click(cx.listener(move |console, _, _, cx| {
-                                        target_input
-                                            .update(cx, |inp, cx| inp.set_text(val.clone(), cx));
-                                        console.open_param_picker = None;
-                                        console.compose(cx);
-                                    }))
-                                    .child(choice.clone()),
-                            );
-                            shown += 1;
+                            total_matches += 1;
                             if shown >= 80 {
-                                break;
+                                continue;
                             }
+                            let (id_part, desc_part) = gm::choice_parts(choice);
+                            let val = id_part.to_string();
+                            let target_input = input.clone();
+                            let mut row = div()
+                                .id(("gm-picker-item", p_idx * 100_000 + c_idx))
+                                .cursor_pointer()
+                                .px(px(8.))
+                                .py(px(4.))
+                                .rounded(px(t.radius))
+                                .hover(|s| s.bg(rgb(t.bg_card_alt)))
+                                .flex()
+                                .items_center()
+                                .gap(px(8.))
+                                .on_click(cx.listener(move |console, _, _, cx| {
+                                    target_input
+                                        .update(cx, |inp, cx| inp.set_text(val.clone(), cx));
+                                    console.open_param_picker = None;
+                                    console.compose(cx);
+                                }))
+                                .child(
+                                    div()
+                                        .w(px(120.))
+                                        .flex_none()
+                                        .truncate()
+                                        .font_family("Consolas")
+                                        .text_size(px(11.5))
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(rgb(t.gold))
+                                        .child(id_part.to_string()),
+                                );
+                            if let Some(desc) = desc_part {
+                                row = row.child(
+                                    div()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .truncate()
+                                        .text_size(px(11.5))
+                                        .text_color(rgb(t.text_main))
+                                        .child(desc.to_string()),
+                                );
+                            }
+                            menu = menu.child(row);
+                            shown += 1;
                         }
                         if shown == 0 {
                             menu = menu.child(
                                 div()
                                     .px(px(8.))
-                                    .py(px(4.))
+                                    .py(px(6.))
                                     .text_size(px(11.5))
                                     .text_color(rgb(t.text_muted))
-                                    .child("No matches — type in the box to filter."),
+                                    .child("No matches — type an ID or name in the box to filter."),
+                            );
+                        } else if total_matches > shown {
+                            menu = menu.child(
+                                div()
+                                    .px(px(8.))
+                                    .py(px(4.))
+                                    .text_size(px(10.5))
+                                    .text_color(rgb(t.text_muted))
+                                    .child(format!(
+                                        "Showing {shown} of {total_matches} matches — type to narrow"
+                                    )),
                             );
                         }
-                        picker = picker.child(deferred(menu).with_priority(1));
+                        picker = picker.child(deferred(menu).with_priority(10));
                     }
                     item = item.child(picker);
+                    if let Some(desc) = resolved_desc {
+                        item = item.child(
+                            div()
+                                .max_w(px(220.))
+                                .truncate()
+                                .text_size(px(11.))
+                                .text_color(rgb(t.text_muted))
+                                .child(desc),
+                        );
+                    }
                 }
             }
             bar = bar.child(item);
