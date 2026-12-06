@@ -17,7 +17,7 @@ default-target = "x86_64-pc-windows-msvc"
 targets = ["x86_64-pc-windows-msvc"]
 
 [dependencies]
-emu-launcher-core = { path = "../emu-launcher-core", version = "0.4.3" }
+emu-launcher-core = { path = "../emu-launcher-core", version = "0.4.4" }
 gpui = { version = "=0.2.2", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
