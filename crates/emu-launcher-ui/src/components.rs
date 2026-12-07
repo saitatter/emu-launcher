@@ -4,6 +4,17 @@
 
 use crate::Theme;
 use gpui::{prelude::*, *};
+use std::cell::RefCell;
+
+struct ActiveScrollDrag {
+    id: ElementId,
+    grab_offset: f32,
+    thumb_h: f32,
+}
+
+thread_local! {
+    static ACTIVE_SCROLL_DRAG: RefCell<Option<ActiveScrollDrag>> = const { RefCell::new(None) };
+}
 
 /// A bordered card. Put a [`card_header`] and a [`card_body`] inside.
 pub fn card(t: &Theme) -> Div {
@@ -449,12 +460,14 @@ pub fn page_window(current: usize, total: usize) -> Vec<Option<usize>> {
 ///
 /// Place it as a right-hand sibling of a `.overflow_y_scroll().track_scroll(&handle)`
 /// container inside a `flex().flex_row()` wrapper. Clicking anywhere on the track
-/// jumps to that position; the thumb hides automatically when all content fits.
+/// jumps to that position, and dragging the thumb or track scrolls smoothly; the
+/// thumb hides automatically when all content fits.
 pub fn vertical_scrollbar(
     t: &Theme,
     id: impl Into<ElementId>,
     handle: ScrollHandle,
 ) -> Stateful<Div> {
+    let elem_id: ElementId = id.into();
     let bounds = handle.bounds();
     let max_offset = handle.max_offset();
     let viewport_h = f32::from(bounds.size.height).max(0.0);
@@ -477,9 +490,14 @@ pub fn vertical_scrollbar(
         (0.0, 0.0)
     };
 
-    let click_handle = handle.clone();
+    let is_dragging = ACTIVE_SCROLL_DRAG.with(|cell| {
+        cell.borrow()
+            .as_ref()
+            .is_some_and(|drag| drag.id == elem_id)
+    });
+
     let mut track = div()
-        .id(id)
+        .id(elem_id.clone())
         .flex_none()
         .w(px(10.))
         .h_full()
@@ -488,22 +506,120 @@ pub fn vertical_scrollbar(
         .bg(rgb(t.bg_card_alt))
         .border_l_1()
         .border_color(rgb(t.border))
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .relative();
 
     if show_thumb {
+        let thumb_bg = if is_dragging { t.accent } else { t.text_muted };
+        let drag_id = elem_id.clone();
+        let drag_handle = handle.clone();
+        let interaction = canvas(
+            |_bounds, _window, _cx| (),
+            move |track_bounds, _, window, _cx| {
+                let down_id = drag_id.clone();
+                let down_handle = drag_handle.clone();
+                window.on_mouse_event(move |ev: &MouseDownEvent, phase, window, cx| {
+                    if phase != DispatchPhase::Bubble
+                        || ev.button != MouseButton::Left
+                        || !track_bounds.contains(&ev.position)
+                    {
+                        return;
+                    }
+                    let max_y = f32::from(down_handle.max_offset().height).max(0.0);
+                    if max_y <= 0.0 {
+                        return;
+                    }
+                    let track_top = f32::from(track_bounds.origin.y) + 4.0;
+                    let track_h = (f32::from(track_bounds.size.height) - 8.0).max(1.0);
+                    let vh = f32::from(down_handle.bounds().size.height).max(1.0);
+                    let cur_thumb_h = ((vh / (vh + max_y)) * track_h).clamp(24.0, track_h);
+                    let travel = (track_h - cur_thumb_h).max(0.0);
+                    let cur_scroll_y = (-f32::from(down_handle.offset().y)).clamp(0.0, max_y);
+                    let cur_thumb_top = (cur_scroll_y / max_y) * travel;
+                    let click_y = f32::from(ev.position.y) - track_top;
+
+                    let grab_offset =
+                        if click_y >= cur_thumb_top && click_y <= cur_thumb_top + cur_thumb_h {
+                            click_y - cur_thumb_top
+                        } else {
+                            let half = cur_thumb_h * 0.5;
+                            if travel > 0.0 {
+                                let desired = (click_y - half).clamp(0.0, travel);
+                                down_handle
+                                    .set_offset(point(px(0.), px(-((desired / travel) * max_y))));
+                            }
+                            half
+                        };
+
+                    ACTIVE_SCROLL_DRAG.with(|cell| {
+                        *cell.borrow_mut() = Some(ActiveScrollDrag {
+                            id: down_id.clone(),
+                            grab_offset,
+                            thumb_h: cur_thumb_h,
+                        });
+                    });
+                    cx.stop_propagation();
+                    window.refresh();
+                });
+
+                let move_id = drag_id.clone();
+                let move_handle = drag_handle.clone();
+                window.on_mouse_event(move |ev: &MouseMoveEvent, phase, window, cx| {
+                    if phase != DispatchPhase::Bubble {
+                        return;
+                    }
+                    let active = ACTIVE_SCROLL_DRAG.with(|cell| {
+                        cell.borrow()
+                            .as_ref()
+                            .filter(|d| d.id == move_id)
+                            .map(|d| (d.grab_offset, d.thumb_h))
+                    });
+                    let Some((grab_offset, saved_thumb_h)) = active else {
+                        return;
+                    };
+                    if ev.pressed_button != Some(MouseButton::Left) {
+                        ACTIVE_SCROLL_DRAG.with(|cell| *cell.borrow_mut() = None);
+                        window.refresh();
+                        return;
+                    }
+                    let max_y = f32::from(move_handle.max_offset().height).max(0.0);
+                    let track_top = f32::from(track_bounds.origin.y) + 4.0;
+                    let track_h = (f32::from(track_bounds.size.height) - 8.0).max(1.0);
+                    let travel = (track_h - saved_thumb_h).max(0.0);
+                    if max_y > 0.0 && travel > 0.0 {
+                        let desired =
+                            (f32::from(ev.position.y) - track_top - grab_offset).clamp(0.0, travel);
+                        move_handle.set_offset(point(px(0.), px(-((desired / travel) * max_y))));
+                        window.refresh();
+                    }
+                    cx.stop_propagation();
+                });
+
+                let up_id = drag_id.clone();
+                window.on_mouse_event(move |ev: &MouseUpEvent, phase, window, _cx| {
+                    if phase != DispatchPhase::Bubble || ev.button != MouseButton::Left {
+                        return;
+                    }
+                    let cleared = ACTIVE_SCROLL_DRAG.with(|cell| {
+                        let mut borrow = cell.borrow_mut();
+                        if borrow.as_ref().is_some_and(|d| d.id == up_id) {
+                            *borrow = None;
+                            true
+                        } else {
+                            false
+                        }
+                    });
+                    if cleared {
+                        window.refresh();
+                    }
+                });
+            },
+        )
+        .absolute()
+        .inset_0();
+
         track = track
             .cursor_pointer()
-            .on_mouse_down(MouseButton::Left, move |ev, window, _cx| {
-                let b = click_handle.bounds();
-                let max_y = f32::from(click_handle.max_offset().height).max(0.0);
-                let vh = f32::from(b.size.height).max(1.0);
-                if max_y > 0.0 {
-                    let rel =
-                        ((f32::from(ev.position.y) - f32::from(b.origin.y)) / vh).clamp(0.0, 1.0);
-                    click_handle.set_offset(point(px(0.), px(-(rel * max_y))));
-                    window.refresh();
-                }
-            })
             .child(
                 div()
                     .absolute()
@@ -512,9 +628,10 @@ pub fn vertical_scrollbar(
                     .top(px(4. + thumb_top))
                     .h(px(thumb_h))
                     .rounded(px(3.))
-                    .bg(rgb(t.text_muted))
+                    .bg(rgb(thumb_bg))
                     .hover(|s| s.bg(rgb(t.accent))),
-            );
+            )
+            .child(interaction);
     }
     track
 }

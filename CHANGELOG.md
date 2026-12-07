@@ -6,12 +6,15 @@ All notable changes to the launcher kit. The format follows [Keep a Changelog](h
 
 ### Added
 - `gm_bridge`: optional `active_quests` and `completed_quests` lists on `OnlinePlayer` (`#[serde(default)]`) so launchers can populate live quest pickers.
-- `components`: reusable `vertical_scrollbar` (paired with GPUI `ScrollHandle`, clickable track, auto-hiding thumb) and `checkbox_animated` (smooth `ease_out_quint` check/uncheck fill and checkmark transition).
+- `components`: reusable `vertical_scrollbar` (paired with GPUI `ScrollHandle`, clickable track, draggable thumb, auto-hiding thumb) and `checkbox_animated` (smooth `ease_out_quint` check/uncheck fill and checkmark transition).
 - `gm_console`: `GmConsole::set_param_choices` for runtime dropdown updates, vertical scrollbars on the command list, detail pane, and parameter picker, plus a Python-style searchable + categorized parameter picker popup (`Search <Param>:`, `Category: [All ▾]`, two-column monospace rows, Enter-to-select, match count footer).
 
 ### Changed
 - `options_panel`: toggle checkboxes now use `checkbox_animated` on user clicks (skipping startup animation on initial render).
 - `gm_console`: clicking outside or focusing another input automatically closes open category, target, and parameter picker dropdowns.
+
+### Fixed
+- `gm_console`: avoid nested `deferred()` when opening the category dropdown inside a parameter picker popup (preventing GPUI abort `0xc0000409`).
 
 ## [0.4.5] - 2026-12-07
 

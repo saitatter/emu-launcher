@@ -857,7 +857,16 @@ impl GmConsole {
                         let mut popup = div()
                             .id(("gm-picker-menu", p_idx))
                             .occlude()
-                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(|console, _, _, cx| {
+                                    cx.stop_propagation();
+                                    if console.picker_category_open {
+                                        console.picker_category_open = false;
+                                        cx.notify();
+                                    }
+                                }),
+                            )
                             .absolute()
                             .bottom_full()
                             .left_0()
@@ -911,33 +920,32 @@ impl GmConsole {
                         );
 
                         // Category bar (when catalog entries have >= 2 categories)
+                        let mut deferred_cat_menu: Option<Stateful<Div>> = None;
                         if categories.len() >= 2 {
                             let cat_label = match &self.picker_category {
                                 Some(cat) => format!("{cat} \u{25BE}"),
                                 None => "All \u{25BE}".to_string(),
                             };
                             let cat_open = self.picker_category_open;
-                            let mut cat_drop = div().relative().child(
-                                div()
-                                    .id(("gm-picker-cat-btn", p_idx))
-                                    .cursor_pointer()
-                                    .px(px(9.))
-                                    .py(px(3.))
-                                    .rounded(px(t.radius))
-                                    .bg(rgb(t.bg_input))
-                                    .border_1()
-                                    .border_color(rgb(if cat_open { t.accent } else { t.border }))
-                                    .hover(|s| s.border_color(rgb(t.border_hover)))
-                                    .text_size(px(11.5))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(rgb(t.text_main))
-                                    .on_click(cx.listener(|console, _, _, cx| {
-                                        console.picker_category_open =
-                                            !console.picker_category_open;
-                                        cx.notify();
-                                    }))
-                                    .child(cat_label),
-                            );
+                            let cat_btn = div()
+                                .id(("gm-picker-cat-btn", p_idx))
+                                .cursor_pointer()
+                                .px(px(9.))
+                                .py(px(3.))
+                                .rounded(px(t.radius))
+                                .bg(rgb(t.bg_input))
+                                .border_1()
+                                .border_color(rgb(if cat_open { t.accent } else { t.border }))
+                                .hover(|s| s.border_color(rgb(t.border_hover)))
+                                .text_size(px(11.5))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(rgb(t.text_main))
+                                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                                .on_click(cx.listener(|console, _, _, cx| {
+                                    console.picker_category_open = !console.picker_category_open;
+                                    cx.notify();
+                                }))
+                                .child(cat_label);
                             if cat_open {
                                 let mut cat_menu = div()
                                     .id(("gm-picker-cat-menu", p_idx))
@@ -946,9 +954,8 @@ impl GmConsole {
                                         cx.stop_propagation()
                                     })
                                     .absolute()
-                                    .top_full()
-                                    .left_0()
-                                    .mt(px(3.))
+                                    .top(px(2.))
+                                    .left(px(66.))
                                     .min_w(px(180.))
                                     .max_h(px(220.))
                                     .p(px(4.))
@@ -1010,7 +1017,7 @@ impl GmConsole {
                                             .child(format!("{cat_name} ({count})")),
                                     );
                                 }
-                                cat_drop = cat_drop.child(deferred(cat_menu).with_priority(20));
+                                deferred_cat_menu = Some(cat_menu);
                             }
                             popup = popup.child(
                                 div()
@@ -1027,7 +1034,7 @@ impl GmConsole {
                                             .text_color(rgb(t.text_dim))
                                             .child("Category:"),
                                     )
-                                    .child(cat_drop),
+                                    .child(cat_btn),
                             );
                         }
 
@@ -1131,20 +1138,6 @@ impl GmConsole {
                             );
                         }
 
-                        popup = popup.child(
-                            div()
-                                .h(px(260.))
-                                .w_full()
-                                .flex()
-                                .flex_row()
-                                .child(list)
-                                .child(vertical_scrollbar(
-                                    t,
-                                    ("gm-picker-scrollbar", p_idx),
-                                    self.picker_scroll.clone(),
-                                )),
-                        );
-
                         // Footer status line
                         let footer_text = if total_matches > shown {
                             format!(
@@ -1160,17 +1153,39 @@ impl GmConsole {
                                 param_title.to_ascii_lowercase()
                             )
                         };
-                        popup = popup.child(
-                            div()
-                                .px(px(10.))
-                                .py(px(5.))
-                                .bg(rgb(t.bg_card_alt))
-                                .border_t_1()
-                                .border_color(rgb(t.border))
-                                .text_size(px(11.))
-                                .text_color(rgb(t.text_muted))
-                                .child(footer_text),
-                        );
+                        let mut body = div()
+                            .relative()
+                            .w_full()
+                            .flex()
+                            .flex_col()
+                            .child(
+                                div()
+                                    .h(px(260.))
+                                    .w_full()
+                                    .flex()
+                                    .flex_row()
+                                    .child(list)
+                                    .child(vertical_scrollbar(
+                                        t,
+                                        ("gm-picker-scrollbar", p_idx),
+                                        self.picker_scroll.clone(),
+                                    )),
+                            )
+                            .child(
+                                div()
+                                    .px(px(10.))
+                                    .py(px(5.))
+                                    .bg(rgb(t.bg_card_alt))
+                                    .border_t_1()
+                                    .border_color(rgb(t.border))
+                                    .text_size(px(11.))
+                                    .text_color(rgb(t.text_muted))
+                                    .child(footer_text),
+                            );
+                        if let Some(cat_menu) = deferred_cat_menu {
+                            body = body.child(cat_menu);
+                        }
+                        popup = popup.child(body);
 
                         picker = picker.child(deferred(popup).with_priority(10));
                     }
