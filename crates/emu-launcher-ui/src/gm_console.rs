@@ -35,6 +35,12 @@ pub struct GmConsole {
     category_menu_open: bool,
     target_menu_open: bool,
     open_param_picker: Option<usize>,
+    picker_search: Entity<TextInput>,
+    picker_category: Option<String>,
+    picker_category_open: bool,
+    list_scroll: ScrollHandle,
+    detail_scroll: ScrollHandle,
+    picker_scroll: ScrollHandle,
     params: Vec<Entity<TextInput>>,
     pins: Vec<Pin>,
     pins_path: PathBuf,
@@ -61,15 +67,33 @@ impl GmConsole {
                 .max_len(64)
         });
         let line = cx.new(|cx| TextInput::new(cx, "").placeholder("!command args; !next command"));
+        let picker_search = cx.new(|cx| {
+            TextInput::new(cx, "")
+                .placeholder("Type ID or name to filter...")
+                .max_len(96)
+        });
         let mut subscriptions = vec![
-            cx.subscribe(&search, |_, _, event, cx| {
+            cx.subscribe(&search, |console, _, event, cx| {
                 if matches!(event, TextInputEvent::Changed) {
+                    console.category_menu_open = false;
+                    console.target_menu_open = false;
                     cx.notify();
                 }
             }),
             cx.subscribe(&line, |console, _, event, cx| match event {
-                TextInputEvent::Changed => cx.notify(),
+                TextInputEvent::Changed => {
+                    console.category_menu_open = false;
+                    console.target_menu_open = false;
+                    cx.notify();
+                }
                 TextInputEvent::Submitted => console.send_line(cx),
+            }),
+            cx.subscribe(&picker_search, |console, _, event, cx| match event {
+                TextInputEvent::Changed => {
+                    console.picker_scroll.set_offset(point(px(0.), px(0.)));
+                    cx.notify();
+                }
+                TextInputEvent::Submitted => console.pick_first_matching_choice(cx),
             }),
         ];
         let _ = &mut subscriptions;
@@ -87,6 +111,12 @@ impl GmConsole {
             category_menu_open: false,
             target_menu_open: false,
             open_param_picker: None,
+            picker_search,
+            picker_category: None,
+            picker_category_open: false,
+            list_scroll: ScrollHandle::new(),
+            detail_scroll: ScrollHandle::new(),
+            picker_scroll: ScrollHandle::new(),
             params: Vec::new(),
             pins,
             pins_path,
@@ -146,9 +176,62 @@ impl GmConsole {
         }
     }
 
+    fn close_all_popups(&mut self, cx: &mut Context<Self>) {
+        if self.category_menu_open
+            || self.target_menu_open
+            || self.open_param_picker.is_some()
+            || self.picker_category_open
+        {
+            self.category_menu_open = false;
+            self.target_menu_open = false;
+            self.open_param_picker = None;
+            self.picker_category_open = false;
+            cx.notify();
+        }
+    }
+
+    fn pick_first_matching_choice(&mut self, cx: &mut Context<Self>) {
+        let Some(p_idx) = self.open_param_picker else {
+            return;
+        };
+        let Some(cmd) = self.selected.and_then(|i| self.catalog.get(i)) else {
+            return;
+        };
+        let Some(ParamKind::Choice(choices)) = cmd.params.get(p_idx).map(|p| &p.kind) else {
+            return;
+        };
+        let filter = self
+            .picker_search
+            .read(cx)
+            .text()
+            .trim()
+            .to_ascii_lowercase();
+        let cat_filter = self.picker_category.as_deref();
+        let first = choices.iter().find(|c| {
+            if let Some(cat) = cat_filter
+                && choice_category(c).as_deref() != Some(cat)
+            {
+                return false;
+            }
+            filter.is_empty() || c.to_ascii_lowercase().contains(&filter)
+        });
+        if let Some(choice) = first
+            && let Some(input) = self.params.get(p_idx).cloned()
+        {
+            let val = gm::choice_parts(choice).0.to_string();
+            input.update(cx, |inp, cx| inp.set_text(val, cx));
+            self.open_param_picker = None;
+            self.picker_category_open = false;
+            self.compose(cx);
+        }
+    }
+
     fn select(&mut self, index: usize, cx: &mut Context<Self>) {
         self.selected = Some(index);
         self.open_param_picker = None;
+        self.picker_category = None;
+        self.picker_category_open = false;
+        self.detail_scroll.set_offset(point(px(0.), px(0.)));
         let command = self.catalog[index].clone();
         self._param_subscriptions.clear();
         self.params = command
@@ -331,9 +414,12 @@ impl GmConsole {
                 .hover(|s| s.border_color(rgb(t.border_hover)))
                 .text_size(px(12.))
                 .text_color(rgb(t.text_main))
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_click(cx.listener(|console, _, _, cx| {
                     console.category_menu_open = !console.category_menu_open;
                     console.target_menu_open = false;
+                    console.open_param_picker = None;
+                    console.picker_category_open = false;
                     cx.notify();
                 }))
                 .child(label),
@@ -342,6 +428,7 @@ impl GmConsole {
             let mut menu = div()
                 .id("gm-cat-menu")
                 .occlude()
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .absolute()
                 .top_full()
                 .left_0()
@@ -408,13 +495,16 @@ impl GmConsole {
         container
     }
 
-    fn command_list(&self, t: &Theme, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn command_list(&self, t: &Theme, cx: &mut Context<Self>) -> Div {
         let query = self.search.read(cx).text().to_string();
         let mut list = div()
             .id("gm-commands")
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
+            .track_scroll(&self.list_scroll)
+            .on_scroll_wheel(cx.listener(|_, _, _, cx| cx.notify()))
+            .pr(px(4.))
             .flex()
             .flex_col()
             .gap(px(3.));
@@ -475,32 +565,61 @@ impl GmConsole {
                     }),
             );
         }
-        list
+        div()
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .flex_row()
+            .child(list)
+            .child(vertical_scrollbar(
+                t,
+                "gm-commands-scrollbar",
+                self.list_scroll.clone(),
+            ))
     }
 
-    fn details(&self, t: &Theme) -> Stateful<Div> {
+    fn details(&self, t: &Theme, cx: &mut Context<Self>) -> Div {
         let panel = div()
             .id("gm-details")
-            .w(px(330.))
-            .flex_none()
+            .flex_1()
+            .min_h_0()
             .p(px(12.))
-            .rounded(px(t.radius))
-            .bg(rgb(t.bg_card_alt))
-            .border_1()
-            .border_color(rgb(t.border))
             .overflow_y_scroll()
+            .track_scroll(&self.detail_scroll)
+            .on_scroll_wheel(cx.listener(|_, _, _, cx| cx.notify()))
             .flex()
             .flex_col()
             .gap(px(8.));
+        let wrap = |inner: Stateful<Div>| -> Div {
+            div()
+                .w(px(340.))
+                .flex_none()
+                .h_full()
+                .rounded(px(t.radius))
+                .bg(rgb(t.bg_card_alt))
+                .border_1()
+                .border_color(rgb(t.border))
+                .overflow_hidden()
+                .flex()
+                .flex_row()
+                .child(inner)
+                .child(vertical_scrollbar(
+                    t,
+                    "gm-detail-scrollbar",
+                    self.detail_scroll.clone(),
+                ))
+        };
         let Some(command) = self.selected.and_then(|i| self.catalog.get(i)) else {
-            return panel
-                .child(section_title(t, "Select a GM command"))
-                .child(
-                    div()
-                        .text_size(px(12.))
-                        .text_color(rgb(t.text_dim))
-                        .child("Choose a category or search on the left, fill the parameters below, then Send. Separate several commands with ';' and pin them as a macro."),
-                );
+            return wrap(
+                panel
+                    .child(section_title(t, "Select a GM command"))
+                    .child(
+                        div()
+                            .text_size(px(12.))
+                            .text_color(rgb(t.text_dim))
+                            .child("Choose a category or search on the left, fill the parameters below, then Send. Separate several commands with ';' and pin them as a macro."),
+                    ),
+            );
         };
         let delivery = match command.delivery {
             Delivery::Remote => self.remote_note.to_string(),
@@ -566,7 +685,7 @@ impl GmConsole {
                     .child(source_tag(t, format!("e.g. {}", command.example))),
             )
         });
-        panel
+        wrap(panel)
     }
 
     fn params_bar(&self, t: &Theme, cx: &mut Context<Self>) -> Option<Div> {
@@ -628,7 +747,7 @@ impl GmConsole {
                     div()
                         .text_size(px(11.5))
                         .text_color(rgb(t.text_dim))
-                        .child(label),
+                        .child(label.clone()),
                 )
                 .child(div().w(width).child(input.clone()));
             if let ParamKind::Choice(choices) = &param.kind
@@ -652,7 +771,6 @@ impl GmConsole {
                 } else {
                     let picker_open = self.open_param_picker == Some(p_idx);
                     let raw_text = input.read(cx).text().trim().to_string();
-                    let filter = raw_text.to_ascii_lowercase();
                     let resolved_desc = if !raw_text.is_empty() {
                         choices.iter().find_map(|c| {
                             let (id, desc) = gm::choice_parts(c);
@@ -665,76 +783,322 @@ impl GmConsole {
                     } else {
                         None
                     };
+                    let btn_label = match (&raw_text.is_empty(), &resolved_desc) {
+                        (false, Some(desc)) => format!("{raw_text} \u{2014} {desc}"),
+                        (false, None) => raw_text.clone(),
+                        (true, _) => format!("Select {}...", param.name),
+                    };
+                    let param_title = param_display_name(&param.name);
                     let mut picker = div().relative().child(
-                        header_button(t, ("gm-picker-btn", p_idx), "\u{25BE}").on_click(
-                            cx.listener(move |console, _, _, cx| {
-                                console.open_param_picker =
-                                    if picker_open { None } else { Some(p_idx) };
+                        div()
+                            .id(("gm-picker-btn", p_idx))
+                            .cursor_pointer()
+                            .w(px(230.))
+                            .px(px(9.))
+                            .py(px(5.))
+                            .rounded(px(t.radius))
+                            .bg(rgb(t.bg_input))
+                            .border_1()
+                            .border_color(rgb(if picker_open { t.accent } else { t.border }))
+                            .hover(|s| s.border_color(rgb(t.border_hover)))
+                            .flex()
+                            .items_center()
+                            .gap(px(6.))
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .on_click(cx.listener(move |console, _, window, cx| {
+                                if picker_open {
+                                    console.open_param_picker = None;
+                                    console.picker_category_open = false;
+                                } else {
+                                    console.open_param_picker = Some(p_idx);
+                                    console.picker_category = None;
+                                    console.picker_category_open = false;
+                                    console.picker_search.update(cx, |inp, cx| {
+                                        inp.set_text("", cx);
+                                    });
+                                    console.picker_scroll.set_offset(point(px(0.), px(0.)));
+                                    window.focus(&console.picker_search.focus_handle(cx));
+                                }
                                 console.category_menu_open = false;
                                 console.target_menu_open = false;
                                 cx.notify();
-                            }),
-                        ),
+                            }))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_size(px(12.))
+                                    .text_color(rgb(if raw_text.is_empty() {
+                                        t.text_muted
+                                    } else {
+                                        t.text_main
+                                    }))
+                                    .child(btn_label),
+                            )
+                            .child(
+                                div()
+                                    .flex_none()
+                                    .text_size(px(11.))
+                                    .text_color(rgb(t.text_dim))
+                                    .child("\u{25BE}"),
+                            ),
                     );
                     if picker_open {
-                        let mut menu = div()
+                        let filter = self
+                            .picker_search
+                            .read(cx)
+                            .text()
+                            .trim()
+                            .to_ascii_lowercase();
+                        let categories = collect_choice_categories(choices);
+                        let cat_filter = self.picker_category.as_deref();
+
+                        let mut popup = div()
                             .id(("gm-picker-menu", p_idx))
                             .occlude()
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                             .absolute()
                             .bottom_full()
                             .left_0()
                             .mb(px(4.))
-                            .w(px(460.))
-                            .max_h(px(280.))
-                            .p(px(4.))
-                            .overflow_y_scroll()
+                            .w(px(560.))
                             .rounded(px(t.radius))
                             .bg(rgb(t.bg_card))
                             .border_1()
-                            .border_color(rgb(t.accent))
+                            .border_color(rgb(t.border_hover))
                             .shadow_md()
                             .flex()
+                            .flex_col();
+
+                        // Header: "Search <Param>:" + search TextInput + close button
+                        popup = popup.child(
+                            div()
+                                .px(px(10.))
+                                .py(px(8.))
+                                .bg(rgb(t.bg_card_alt))
+                                .border_b_1()
+                                .border_color(rgb(t.border))
+                                .flex()
+                                .items_center()
+                                .gap(px(8.))
+                                .child(
+                                    div()
+                                        .flex_none()
+                                        .text_size(px(12.))
+                                        .font_weight(FontWeight::BOLD)
+                                        .text_color(rgb(t.gold))
+                                        .child(format!("Search {param_title}:")),
+                                )
+                                .child(div().flex_1().min_w_0().child(self.picker_search.clone()))
+                                .child(
+                                    div()
+                                        .id(("gm-picker-close", p_idx))
+                                        .cursor_pointer()
+                                        .px(px(6.))
+                                        .py(px(2.))
+                                        .rounded(px(t.radius))
+                                        .hover(|s| s.bg(rgb(t.bg_card)))
+                                        .text_size(px(13.))
+                                        .text_color(rgb(t.text_dim))
+                                        .on_click(cx.listener(|console, _, _, cx| {
+                                            console.open_param_picker = None;
+                                            console.picker_category_open = false;
+                                            cx.notify();
+                                        }))
+                                        .child("\u{2715}"),
+                                ),
+                        );
+
+                        // Category bar (when catalog entries have >= 2 categories)
+                        if categories.len() >= 2 {
+                            let cat_label = match &self.picker_category {
+                                Some(cat) => format!("{cat} \u{25BE}"),
+                                None => "All \u{25BE}".to_string(),
+                            };
+                            let cat_open = self.picker_category_open;
+                            let mut cat_drop = div().relative().child(
+                                div()
+                                    .id(("gm-picker-cat-btn", p_idx))
+                                    .cursor_pointer()
+                                    .px(px(9.))
+                                    .py(px(3.))
+                                    .rounded(px(t.radius))
+                                    .bg(rgb(t.bg_input))
+                                    .border_1()
+                                    .border_color(rgb(if cat_open { t.accent } else { t.border }))
+                                    .hover(|s| s.border_color(rgb(t.border_hover)))
+                                    .text_size(px(11.5))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(rgb(t.text_main))
+                                    .on_click(cx.listener(|console, _, _, cx| {
+                                        console.picker_category_open =
+                                            !console.picker_category_open;
+                                        cx.notify();
+                                    }))
+                                    .child(cat_label),
+                            );
+                            if cat_open {
+                                let mut cat_menu = div()
+                                    .id(("gm-picker-cat-menu", p_idx))
+                                    .occlude()
+                                    .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                                        cx.stop_propagation()
+                                    })
+                                    .absolute()
+                                    .top_full()
+                                    .left_0()
+                                    .mt(px(3.))
+                                    .min_w(px(180.))
+                                    .max_h(px(220.))
+                                    .p(px(4.))
+                                    .overflow_y_scroll()
+                                    .rounded(px(t.radius))
+                                    .bg(rgb(t.bg_card))
+                                    .border_1()
+                                    .border_color(rgb(t.accent))
+                                    .shadow_md()
+                                    .flex()
+                                    .flex_col()
+                                    .gap(px(2.));
+                                cat_menu = cat_menu.child(
+                                    div()
+                                        .id(("gm-picker-cat-all", p_idx))
+                                        .cursor_pointer()
+                                        .px(px(8.))
+                                        .py(px(4.))
+                                        .rounded(px(t.radius))
+                                        .bg(rgb(if self.picker_category.is_none() {
+                                            t.nav_active
+                                        } else {
+                                            t.bg_card
+                                        }))
+                                        .hover(|s| s.bg(rgb(t.bg_card_alt)))
+                                        .text_size(px(11.5))
+                                        .text_color(rgb(t.text_main))
+                                        .on_click(cx.listener(|console, _, _, cx| {
+                                            console.picker_category = None;
+                                            console.picker_category_open = false;
+                                            console.picker_scroll.set_offset(point(px(0.), px(0.)));
+                                            cx.notify();
+                                        }))
+                                        .child(format!("All ({})", choices.len())),
+                                );
+                                for (ci, (cat_name, count)) in categories.iter().enumerate() {
+                                    let is_cur =
+                                        self.picker_category.as_deref() == Some(cat_name.as_str());
+                                    let cat_val = cat_name.clone();
+                                    cat_menu = cat_menu.child(
+                                        div()
+                                            .id(("gm-picker-cat-opt", p_idx * 1000 + ci))
+                                            .cursor_pointer()
+                                            .px(px(8.))
+                                            .py(px(4.))
+                                            .rounded(px(t.radius))
+                                            .bg(rgb(if is_cur { t.nav_active } else { t.bg_card }))
+                                            .hover(|s| s.bg(rgb(t.bg_card_alt)))
+                                            .text_size(px(11.5))
+                                            .text_color(rgb(t.text_main))
+                                            .on_click(cx.listener(move |console, _, _, cx| {
+                                                console.picker_category = Some(cat_val.clone());
+                                                console.picker_category_open = false;
+                                                console
+                                                    .picker_scroll
+                                                    .set_offset(point(px(0.), px(0.)));
+                                                cx.notify();
+                                            }))
+                                            .child(format!("{cat_name} ({count})")),
+                                    );
+                                }
+                                cat_drop = cat_drop.child(deferred(cat_menu).with_priority(20));
+                            }
+                            popup = popup.child(
+                                div()
+                                    .px(px(10.))
+                                    .py(px(6.))
+                                    .border_b_1()
+                                    .border_color(rgb(t.border))
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(8.))
+                                    .child(
+                                        div()
+                                            .text_size(px(11.5))
+                                            .text_color(rgb(t.text_dim))
+                                            .child("Category:"),
+                                    )
+                                    .child(cat_drop),
+                            );
+                        }
+
+                        // Scrollable 2-column monospace list + vertical scrollbar
+                        let mut list = div()
+                            .id(("gm-picker-list", p_idx))
+                            .flex_1()
+                            .min_w_0()
+                            .h_full()
+                            .overflow_y_scroll()
+                            .track_scroll(&self.picker_scroll)
+                            .on_scroll_wheel(cx.listener(|_, _, _, cx| cx.notify()))
+                            .p(px(4.))
+                            .flex()
                             .flex_col()
-                            .gap(px(2.));
+                            .gap(px(1.));
+
                         let mut shown = 0usize;
                         let mut total_matches = 0usize;
                         for (c_idx, choice) in choices.iter().enumerate() {
+                            if let Some(cat) = cat_filter
+                                && choice_category(choice).as_deref() != Some(cat)
+                            {
+                                continue;
+                            }
                             if !filter.is_empty() && !choice.to_ascii_lowercase().contains(&filter)
                             {
                                 continue;
                             }
                             total_matches += 1;
-                            if shown >= 80 {
+                            if shown >= 150 {
                                 continue;
                             }
                             let (id_part, desc_part) = gm::choice_parts(choice);
+                            let is_selected =
+                                !raw_text.is_empty() && id_part.eq_ignore_ascii_case(&raw_text);
                             let val = id_part.to_string();
                             let target_input = input.clone();
                             let mut row = div()
                                 .id(("gm-picker-item", p_idx * 100_000 + c_idx))
                                 .cursor_pointer()
                                 .px(px(8.))
-                                .py(px(4.))
-                                .rounded(px(t.radius))
-                                .hover(|s| s.bg(rgb(t.bg_card_alt)))
+                                .py(px(3.))
+                                .rounded(px(2.))
+                                .bg(rgb(if is_selected { t.accent } else { t.bg_card }))
+                                .hover(|s| {
+                                    s.bg(rgb(if is_selected { t.accent } else { t.bg_card_alt }))
+                                })
                                 .flex()
                                 .items_center()
-                                .gap(px(8.))
+                                .gap(px(10.))
                                 .on_click(cx.listener(move |console, _, _, cx| {
                                     target_input
                                         .update(cx, |inp, cx| inp.set_text(val.clone(), cx));
                                     console.open_param_picker = None;
+                                    console.picker_category_open = false;
                                     console.compose(cx);
                                 }))
                                 .child(
                                     div()
-                                        .w(px(120.))
+                                        .w(px(124.))
                                         .flex_none()
                                         .truncate()
                                         .font_family("Consolas")
                                         .text_size(px(11.5))
                                         .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(rgb(t.gold))
+                                        .text_color(rgb(if is_selected {
+                                            t.on_accent
+                                        } else {
+                                            t.text_main
+                                        }))
                                         .child(id_part.to_string()),
                                 );
                             if let Some(desc) = desc_part {
@@ -743,48 +1107,85 @@ impl GmConsole {
                                         .flex_1()
                                         .min_w_0()
                                         .truncate()
+                                        .font_family("Consolas")
                                         .text_size(px(11.5))
-                                        .text_color(rgb(t.text_main))
+                                        .text_color(rgb(if is_selected {
+                                            t.on_accent
+                                        } else {
+                                            t.text_dim
+                                        }))
                                         .child(desc.to_string()),
                                 );
                             }
-                            menu = menu.child(row);
+                            list = list.child(row);
                             shown += 1;
                         }
                         if shown == 0 {
-                            menu = menu.child(
+                            list = list.child(
                                 div()
                                     .px(px(8.))
-                                    .py(px(6.))
+                                    .py(px(10.))
                                     .text_size(px(11.5))
                                     .text_color(rgb(t.text_muted))
-                                    .child("No matches — type an ID or name in the box to filter."),
-                            );
-                        } else if total_matches > shown {
-                            menu = menu.child(
-                                div()
-                                    .px(px(8.))
-                                    .py(px(4.))
-                                    .text_size(px(10.5))
-                                    .text_color(rgb(t.text_muted))
-                                    .child(format!(
-                                        "Showing {shown} of {total_matches} matches — type to narrow"
-                                    )),
+                                    .child("No matches found."),
                             );
                         }
-                        picker = picker.child(deferred(menu).with_priority(10));
-                    }
-                    item = item.child(picker);
-                    if let Some(desc) = resolved_desc {
-                        item = item.child(
+
+                        popup = popup.child(
                             div()
-                                .max_w(px(220.))
-                                .truncate()
+                                .h(px(260.))
+                                .w_full()
+                                .flex()
+                                .flex_row()
+                                .child(list)
+                                .child(vertical_scrollbar(
+                                    t,
+                                    ("gm-picker-scrollbar", p_idx),
+                                    self.picker_scroll.clone(),
+                                )),
+                        );
+
+                        // Footer status line
+                        let footer_text = if total_matches > shown {
+                            format!(
+                                "{} {} (showing first {}) \u{2022} Enter or click to select",
+                                format_count(total_matches),
+                                param_title.to_ascii_lowercase(),
+                                shown
+                            )
+                        } else {
+                            format!(
+                                "{} {} \u{2022} Enter or click to select",
+                                format_count(total_matches),
+                                param_title.to_ascii_lowercase()
+                            )
+                        };
+                        popup = popup.child(
+                            div()
+                                .px(px(10.))
+                                .py(px(5.))
+                                .bg(rgb(t.bg_card_alt))
+                                .border_t_1()
+                                .border_color(rgb(t.border))
                                 .text_size(px(11.))
                                 .text_color(rgb(t.text_muted))
-                                .child(desc),
+                                .child(footer_text),
                         );
+
+                        picker = picker.child(deferred(popup).with_priority(10));
                     }
+                    // Replace the raw text box with the rich picker button for large catalogs
+                    item = div()
+                        .flex()
+                        .items_center()
+                        .gap(px(5.))
+                        .child(
+                            div()
+                                .text_size(px(11.5))
+                                .text_color(rgb(t.text_dim))
+                                .child(label),
+                        )
+                        .child(picker);
                 }
             }
             bar = bar.child(item);
@@ -814,9 +1215,12 @@ impl GmConsole {
                 .hover(|s| s.border_color(rgb(t.border_hover)))
                 .text_size(px(12.))
                 .text_color(rgb(t.text_main))
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_click(cx.listener(|console, _, _, cx| {
                     console.target_menu_open = !console.target_menu_open;
                     console.category_menu_open = false;
+                    console.open_param_picker = None;
+                    console.picker_category_open = false;
                     cx.notify();
                 }))
                 .child(label),
@@ -825,6 +1229,7 @@ impl GmConsole {
             let mut menu = div()
                 .id("gm-target-menu")
                 .occlude()
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .absolute()
                 .top_full()
                 .right_0()
@@ -971,6 +1376,10 @@ impl Render for GmConsole {
         }
         card(&t)
             .size_full()
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|console, _, _, cx| console.close_all_popups(cx)),
+            )
             .child(
                 card_header(&t, "GM COMMANDS")
                     .child(self.category_dropdown(&t, cx))
@@ -994,7 +1403,7 @@ impl Render for GmConsole {
                             .flex()
                             .gap(px(10.))
                             .child(self.command_list(&t, cx))
-                            .child(self.details(&t)),
+                            .child(self.details(&t, cx)),
                     )
                     .when_some(self.params_bar(&t, cx), |col, bar| col.child(bar))
                     .child(
@@ -1033,4 +1442,81 @@ impl Render for GmConsole {
                     .child(output),
             )
     }
+}
+
+fn param_display_name(param_name: &str) -> String {
+    let lower = param_name.to_ascii_lowercase();
+    if lower.contains("quest") {
+        "Quest".into()
+    } else if lower.contains("item") || lower == "code" {
+        "Item".into()
+    } else if lower.contains("monster") || lower.contains("mob") {
+        "Monster".into()
+    } else if lower.contains("skill") {
+        "Skill".into()
+    } else if lower.contains("buff") {
+        "Buff".into()
+    } else if lower.contains("npc") {
+        "NPC".into()
+    } else if lower.contains("mount") {
+        "Mount".into()
+    } else if lower.contains("map") || lower.contains("dungeon") {
+        "Map".into()
+    } else {
+        param_name.replace('_', " ")
+    }
+}
+
+/// Extract a short category tag from a labeled choice entry, e.g.:
+/// - `"Q0002S01 — Title (Act 1, 1)"` -> `Some("Act 1")`
+/// - `"Q0001S01 — Title [ACTIVE]"` -> `Some("ACTIVE")`
+/// - `"Ibaga0004 — Basic Bag (Bags)"` -> `Some("Bags")`
+fn choice_category(choice: &str) -> Option<String> {
+    if let Some(bracket) = choice.rsplit('[').next().and_then(|s| s.strip_suffix(']')) {
+        let tag = bracket.trim();
+        if !tag.is_empty() {
+            return Some(tag.to_string());
+        }
+    }
+    let open = choice.rfind('(')?;
+    let close = choice[open..].rfind(')')?;
+    let inner = choice[open + 1..open + close].trim();
+    let cat = inner.split(',').next()?.trim();
+    if cat.is_empty() {
+        None
+    } else {
+        Some(cat.to_string())
+    }
+}
+
+fn collect_choice_categories(choices: &[String]) -> Vec<(String, usize)> {
+    let mut order: Vec<String> = Vec::new();
+    let mut counts: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    for c in choices {
+        if let Some(cat) = choice_category(c) {
+            if !counts.contains_key(&cat) {
+                order.push(cat.clone());
+            }
+            *counts.entry(cat).or_insert(0) += 1;
+        }
+    }
+    order
+        .into_iter()
+        .map(|cat| {
+            let n = counts[&cat];
+            (cat, n)
+        })
+        .collect()
+}
+
+fn format_count(n: usize) -> String {
+    let s = n.to_string();
+    let mut out = String::with_capacity(s.len() + s.len() / 3);
+    for (i, ch) in s.chars().rev().enumerate() {
+        if i > 0 && i % 3 == 0 {
+            out.push(',');
+        }
+        out.push(ch);
+    }
+    out.chars().rev().collect()
 }

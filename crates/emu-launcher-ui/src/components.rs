@@ -303,6 +303,67 @@ pub fn list_row(t: &Theme) -> Div {
         .gap(px(4.))
 }
 
+/// Linearly interpolate between two `0xRRGGBB` colors at `t` in `0.0..=1.0`.
+fn lerp_rgb(from: u32, to: u32, t: f32) -> Rgba {
+    let t = t.clamp(0.0, 1.0);
+    let lerp_ch = |shift: u32| -> u32 {
+        let a = ((from >> shift) & 0xff) as f32;
+        let b = ((to >> shift) & 0xff) as f32;
+        (a + (b - a) * t).round().clamp(0.0, 255.0) as u32
+    };
+    rgb((lerp_ch(16) << 16) | (lerp_ch(8) << 8) | lerp_ch(0))
+}
+
+/// An animated checkbox square with smooth check/uncheck color fill and checkmark transition.
+///
+/// Pass `generation = 0` on initial render (no startup animation), and increment
+/// `generation` on each user toggle to trigger the transition.
+pub fn checkbox_animated(
+    t: &Theme,
+    id: impl AsRef<str>,
+    checked: bool,
+    generation: u64,
+) -> AnyElement {
+    if generation == 0 {
+        return checkbox(t, checked).into_any_element();
+    }
+    let radius = t.radius;
+    let bg_off = t.bg_input;
+    let border_off = t.border_hover;
+    let accent = t.accent;
+    let on_accent = t.on_accent;
+    let duration = std::time::Duration::from_millis(if checked { 160 } else { 140 });
+    let anim_id = SharedString::from(format!("{}-{}", id.as_ref(), generation));
+
+    div()
+        .size(px(15.))
+        .flex_none()
+        .rounded(px(radius))
+        .border_1()
+        .font_weight(FontWeight::BOLD)
+        .flex()
+        .items_center()
+        .justify_center()
+        .with_animation(
+            anim_id,
+            Animation::new(duration).with_easing(ease_out_quint()),
+            move |el, delta| {
+                let progress = if checked { delta } else { 1.0 - delta };
+                let bg = lerp_rgb(bg_off, accent, progress);
+                let border = lerp_rgb(border_off, accent, progress);
+                let check_size = 7.0 + 4.0 * progress;
+                let mut check_color = rgb(on_accent);
+                check_color.a = progress;
+                el.bg(bg)
+                    .border_color(border)
+                    .text_size(px(check_size))
+                    .text_color(check_color)
+                    .when(progress > 0.05, |s| s.child("\u{2713}"))
+            },
+        )
+        .into_any_element()
+}
+
 /// A checkbox square; wrap it with a clickable row to toggle it.
 pub fn checkbox(t: &Theme, checked: bool) -> Div {
     let (bg, border) = if checked {
@@ -382,6 +443,80 @@ pub fn page_window(current: usize, total: usize) -> Vec<Option<usize>> {
         }
     }
     pages
+}
+
+/// A themed vertical scrollbar paired with a GPUI [`ScrollHandle`].
+///
+/// Place it as a right-hand sibling of a `.overflow_y_scroll().track_scroll(&handle)`
+/// container inside a `flex().flex_row()` wrapper. Clicking anywhere on the track
+/// jumps to that position; the thumb hides automatically when all content fits.
+pub fn vertical_scrollbar(
+    t: &Theme,
+    id: impl Into<ElementId>,
+    handle: ScrollHandle,
+) -> Stateful<Div> {
+    let bounds = handle.bounds();
+    let max_offset = handle.max_offset();
+    let viewport_h = f32::from(bounds.size.height).max(0.0);
+    let max_y = f32::from(max_offset.height).max(0.0);
+    let scroll_y = (-f32::from(handle.offset().y)).clamp(0.0, max_y);
+
+    let track_h = (viewport_h - 8.0).max(0.0);
+    let show_thumb = max_y > 1.0 && track_h > 0.0;
+    let (thumb_top, thumb_h) = if show_thumb {
+        let content_h = viewport_h + max_y;
+        let thumb_h = ((viewport_h / content_h) * track_h).clamp(24.0, track_h);
+        let travel = (track_h - thumb_h).max(0.0);
+        let top = if max_y > 0.0 {
+            (scroll_y / max_y) * travel
+        } else {
+            0.0
+        };
+        (top, thumb_h)
+    } else {
+        (0.0, 0.0)
+    };
+
+    let click_handle = handle.clone();
+    let mut track = div()
+        .id(id)
+        .flex_none()
+        .w(px(10.))
+        .h_full()
+        .py(px(4.))
+        .px(px(2.))
+        .bg(rgb(t.bg_card_alt))
+        .border_l_1()
+        .border_color(rgb(t.border))
+        .relative();
+
+    if show_thumb {
+        track = track
+            .cursor_pointer()
+            .on_mouse_down(MouseButton::Left, move |ev, window, _cx| {
+                let b = click_handle.bounds();
+                let max_y = f32::from(click_handle.max_offset().height).max(0.0);
+                let vh = f32::from(b.size.height).max(1.0);
+                if max_y > 0.0 {
+                    let rel =
+                        ((f32::from(ev.position.y) - f32::from(b.origin.y)) / vh).clamp(0.0, 1.0);
+                    click_handle.set_offset(point(px(0.), px(-(rel * max_y))));
+                    window.refresh();
+                }
+            })
+            .child(
+                div()
+                    .absolute()
+                    .left(px(2.))
+                    .right(px(2.))
+                    .top(px(4. + thumb_top))
+                    .h(px(thumb_h))
+                    .rounded(px(3.))
+                    .bg(rgb(t.text_muted))
+                    .hover(|s| s.bg(rgb(t.accent))),
+            );
+    }
+    track
 }
 
 #[cfg(test)]

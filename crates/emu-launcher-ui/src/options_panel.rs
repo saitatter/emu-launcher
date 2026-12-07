@@ -22,6 +22,7 @@ pub struct OptionsPanel {
     specs: Vec<OptionSpec>,
     values: OptionValues,
     inputs: HashMap<String, Entity<TextInput>>,
+    toggle_gen: HashMap<String, u64>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -42,6 +43,7 @@ impl OptionsPanel {
             specs,
             values,
             inputs: HashMap::new(),
+            toggle_gen: HashMap::new(),
             _subscriptions: Vec::new(),
         };
         panel.build_inputs(cx);
@@ -145,11 +147,13 @@ impl OptionsPanel {
             OptionKind::Toggle { .. } => {
                 let checked = spec.value(&self.values) == "1";
                 let key = spec.key.clone();
+                let anim_gen = self.toggle_gen.get(&key).copied().unwrap_or(0);
                 list_row(t)
                     .id(("option", index))
                     .cursor_pointer()
                     .hover(|s| s.border_color(rgb(t.border_hover)))
                     .on_click(cx.listener(move |panel, _, _, cx| {
+                        *panel.toggle_gen.entry(key.clone()).or_insert(0) += 1;
                         panel.set_value(&key, bool_value(!checked).into(), cx);
                     }))
                     .child(
@@ -157,7 +161,12 @@ impl OptionsPanel {
                             .flex()
                             .items_center()
                             .gap(px(10.))
-                            .child(checkbox(t, checked))
+                            .child(checkbox_animated(
+                                t,
+                                format!("opt-cb-{index}"),
+                                checked,
+                                anim_gen,
+                            ))
                             .child(label)
                             .child(div().flex_1())
                             .child(tag),

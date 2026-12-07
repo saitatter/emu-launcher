@@ -26,6 +26,12 @@ pub struct OnlinePlayer {
     /// that also support an in-client hook channel).
     #[serde(default)]
     pub client_port: u16,
+    /// Active quest IDs on this character, if reported by the server.
+    #[serde(default)]
+    pub active_quests: Vec<String>,
+    /// Completed quest IDs on this character, if reported by the server.
+    #[serde(default)]
+    pub completed_quests: Vec<String>,
 }
 
 /// Snapshot returned by `GET /api/status`.
